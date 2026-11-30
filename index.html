@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edzésösszesítő – adatbetöltés</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f1f1f1);--mut:light-dark(#5b5b5b,#a8a8a8);--line:light-dark(#dcdcdc,#2c2c2c);--soft:light-dark(#f4f4f4,#181818);--red:#e4002b;--ok:light-dark(#0a7a3d,#4ade80);--warn:light-dark(#b45309,#fbbf24)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Arial,Helvetica,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:0 max(4vw,16px)}
+header{border-top:8px solid var(--red);padding:28px 0 8px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.1;margin:0 0 8px;letter-spacing:-.02em}
+h2{font-size:20px;margin:0 0 10px;display:flex;gap:10px;align-items:baseline}
+h2 b{color:var(--red);font-size:26px}
+p{margin:0 0 10px;max-width:72ch}
+.mut{color:var(--mut);font-size:14px}
+section{padding:22px 0;border-bottom:1px solid var(--line)}
+.drop{border:2px dashed var(--line);padding:28px 16px;text-align:center;background:var(--soft);cursor:pointer}
+.drop.over{border-color:var(--red)}
+.drop strong{display:block;font-size:18px;margin-bottom:4px}
+input[type=file]{display:none}
+button,.btn{font:inherit;font-weight:700;min-height:44px;padding:0 18px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button.primary{background:var(--red);border-color:var(--red);color:#fff;font-size:17px;padding:0 26px}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.x{min-height:36px;padding:0 10px;border-color:var(--line);font-weight:400}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-size:13px;color:var(--mut);font-weight:700}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td input{font:inherit;font-size:16px;width:100%;min-width:12em;min-height:40px;padding:0 8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.months{display:flex;flex-wrap:wrap;gap:8px}
+.months label{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 12px;border:1px solid var(--line);cursor:pointer}
+.months input{width:18px;height:18px;accent-color:var(--red)}
+.msg{padding:10px 12px;margin-top:12px;border-left:4px solid var(--mut);background:var(--soft);font-size:15px}
+.msg.ok{border-color:var(--ok)}.msg.warn{border-color:var(--warn)}.msg.err{border-color:var(--red)}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.empty{color:var(--mut);font-size:15px;padding:8px 0}
+footer{padding:20px 0 40px;color:var(--mut);font-size:14px}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>Edzésösszesítő – adatbetöltés</h1>
+<p>A TrainingPeaks <b>Workout Summary</b> CSV-exportokból elkészíti a kitöltött havi összesítő Excel-fájlt (Adatok és Versenyzők lap). A fájlokat csak a böngésző dolgozza fel, semmi nem töltődik fel szerverre.</p>
+</div></header>
+
+<main class="wrap">
+<section>
+ <h2><b>1</b> CSV-fájlok betöltése</h2>
+ <p class="mut">TrainingPeaks coach fiók → versenyző → Settings → Export Data → Workout Summary → CSV. Versenyzőnként egy fájl; ha a fájl neve a versenyző neve (pl. <code>Kovacs_Bence.csv</code>), a név automatikusan kitöltődik.</p>
+ <label class="drop" id="drop" for="file"><strong>Húzd ide a CSV-fájlokat, vagy kattints a tallózáshoz</strong><span class="mut">Több fájl is kijelölhető egyszerre.</span></label>
+ <input type="file" id="file" accept=".csv,text/csv" multiple>
+ <div id="fileMsg"></div>
+</section>
+
+<section>
+ <h2><b>2</b> Versenyzők ellenőrzése</h2>
+ <p class="mut">A név pontosan így kerül az Excelbe. Ugyanazzal a névvel megadott fájlok egy versenyzőként számítanak.</p>
+ <div class="scroll"><table>
+  <thead><tr><th>Fájl</th><th>Versenyző neve</th><th class="n">Elvégzett edzés</th><th class="n">Kihagyott sor</th><th>Időszak</th><th></th></tr></thead>
+  <tbody id="files"><tr><td colspan="6" class="empty">Még nincs betöltött fájl.</td></tr></tbody>
+ </table></div>
+</section>
+
+<section>
+ <h2><b>3</b> Hónapok kiválasztása</h2>
+ <div class="months" id="months"><span class="empty">A hónapok a fájlok betöltése után jelennek meg.</span></div>
+ <h3 style="font-size:16px;margin:18px 0 6px" id="pvTitle">Előnézet</h3>
+ <div class="scroll"><table id="preview"></table></div>
+</section>
+
+<section>
+ <h2><b>4</b> Excel letöltése</h2>
+ <div class="row"><button class="primary" id="go" disabled>Excel letöltése</button><span class="mut" id="sum"></span></div>
+ <div id="tplBox"></div>
+ <div id="outMsg"></div>
+</section>
+</main>
+<footer><div class="wrap">A besorolási szabályok és a riport használata az Excel-fájl Útmutató lapján olvasható. Korlát: egy Excel-fájlba legfeljebb 10 000 edzéssor és 40 versenyző fér.</div></footer>
+
+<script src="jszip.min.js"></script>
+<script>
+{
+const MAX_ROWS=10000, MAX_ATH=40, TEMPLATE='Edzesosszesito_sablon.xlsx';
+const NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const HU=['január','február','március','április','május','június','július','augusztus','szeptember','október','november','december'];
+const CATS=['Erősítő','Állóképességi','Gyógytorna / nyújtás','Vízi edzés','Egyéb'];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const monthLabel=k=>`${k.slice(0,4)}. ${HU[+k.slice(5,7)-1]}`;
+
+let files=[];           // {id,file,name,rows:[{day,type,title,h}],skipped,err}
+let months=new Set();   // kiválasztott 'YYYY-MM'
+let tplBuf=null, nextId=1;
+
+/* ugyanaz a besorolás, mint az Excel Kategória-képlete (előnézethez) */
+function categorize(type,title){
+ const t=(title||'').toLowerCase(), ty=(type||'').trim();
+ if(t.includes('[erő]'))return 0; if(t.includes('[áll]'))return 1; if(t.includes('[gyt]'))return 2; if(t.includes('[víz]'))return 3;
+ if(ty==='Strength')return 0; if(ty==='Swim')return 3;
+ if(['Run','Bike','Mountain Bike','Rowing','XC-Ski','Walk','Brick','Crosstrain'].includes(ty))return 1;
+ if(['gyógytorna','nyújt','mobilit','jóga','yoga','stretch','regener'].some(k=>t.includes(k)))return 2;
+ if(['vitorl','vízi','sail','úszás','kajak'].some(k=>t.includes(k)))return 3;
+ if(['erősít','kondi','súlyz'].some(k=>t.includes(k)))return 0;
+ return 4;
+}
+
+function parseCSV(text){
+ const rows=[];let row=[],f='',q=false;
+ const sep=(text.split('\n')[0].split(';').length>text.split('\n')[0].split(',').length)?';':',';
+ for(let i=0;i<text.length;i++){const ch=text[i];
+  if(q){if(ch==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=ch}
+  else if(ch==='"')q=true; else if(ch===sep){row.push(f);f=''}
+  else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&text[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}
+  else f+=ch}
+ if(f||row.length){row.push(f);rows.push(row)}
+ return rows.filter(r=>r.some(c=>c.trim()!==''));
+}
+function normDay(s){
+ s=(s||'').trim(); let m;
+ if(m=s.match(/^(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})/))return`${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+ if(m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))return`${m[3]}-${m[1].padStart(2,'0')}-${m[2].padStart(2,'0')}`;
+ return null;
+}
+async function readFile(file){
+ const rec={id:nextId++,file:file.name,name:file.name.replace(/\.csv$/i,'').replace(/[_\-]+/g,' ').replace(/\s+/g,' ').trim(),rows:[],skipped:0,err:''};
+ try{
+  const text=(await file.text()).replace(/^﻿/,''); const rows=parseCSV(text); const hd=(rows.shift()||[]).map(s=>s.trim());
+  const ix=n=>hd.indexOf(n); const iD=ix('WorkoutDay'),iT=ix('WorkoutType'),iTi=ix('Title'),iH=ix('TimeTotalInHours');
+  if(iD<0||iT<0||iH<0){rec.err='Nem TrainingPeaks Workout Summary fájl (hiányzik a WorkoutDay, WorkoutType vagy TimeTotalInHours oszlop).';return rec}
+  for(const r of rows){
+   const day=normDay(r[iD]); const h=parseFloat(String(r[iH]||'').replace(',','.'))||0; const type=(r[iT]||'').trim();
+   if(!day||h<=0||type.toLowerCase()==='day off'){rec.skipped++;continue}
+   rec.rows.push({day,type,title:(iTi>=0?r[iTi]:'')||type,h:Math.round(h*10000)/10000});
+  }
+ }catch(e){rec.err='A fájl nem olvasható: '+e.message}
+ return rec;
+}
+
+function allMonths(){const s=new Map();files.forEach(f=>f.rows.forEach(r=>{const k=r.day.slice(0,7);s.set(k,(s.get(k)||0)+1)}));return new Map([...s].sort())}
+function selectedRows(){
+ const out=[];
+ files.forEach(f=>{if(f.err||!f.name.trim())return;f.rows.forEach(r=>{if(months.has(r.day.slice(0,7)))out.push({ath:f.name.trim(),...r})})});
+ out.sort((a,b)=>a.ath.localeCompare(b.ath,'hu')||a.day.localeCompare(b.day));
+ return out;
+}
+
+function render(){
+ $('files').innerHTML=files.length?files.map(f=>{
+  const ds=f.rows.map(r=>r.day).sort();
+  return`<tr><td>${esc(f.file)}${f.err?`<div class="mut" style="color:var(--red)">${esc(f.err)}</div>`:''}</td>
+  <td><input type="text" data-id="${f.id}" value="${esc(f.name)}" aria-label="Versenyző neve" ${f.err?'disabled':''}></td>
+  <td class="n">${f.rows.length}</td><td class="n">${f.skipped}</td>
+  <td style="white-space:nowrap">${ds.length?`${ds[0]} – ${ds[ds.length-1]}`:'–'}</td>
+  <td><button class="x" data-del="${f.id}" aria-label="Fájl eltávolítása">✕</button></td></tr>`}).join('')
+  :'<tr><td colspan="6" class="empty">Még nincs betöltött fájl.</td></tr>';
+ renderMonths(); renderPreview();
+}
+function renderMonths(){
+ const am=allMonths();
+ $('months').innerHTML=am.size?[...am].map(([k,n])=>`<label><input type="checkbox" data-m="${k}" ${months.has(k)?'checked':''}>${monthLabel(k)} <span class="mut">(${n})</span></label>`).join('')
+  :'<span class="empty">A hónapok a fájlok betöltése után jelennek meg.</span>';
+}
+function renderPreview(){
+ const rows=selectedRows(); const ath=[...new Set(rows.map(r=>r.ath))];
+ const sel=[...months].sort(); const last=sel[sel.length-1];
+ const warn=[];
+ if(rows.length>MAX_ROWS)warn.push(`Túl sok edzéssor (${rows.length}); legfeljebb ${MAX_ROWS} fér az Excelbe – válassz kevesebb hónapot.`);
+ if(ath.length>MAX_ATH)warn.push(`Túl sok versenyző (${ath.length}); a riport legfeljebb ${MAX_ATH} versenyzőt mutat.`);
+ const unnamed=files.some(f=>!f.err&&!f.name.trim()); if(unnamed)warn.push('Van név nélküli fájl; az kimarad az Excelből.');
+ $('sum').textContent=rows.length?`${ath.length} versenyző, ${rows.length} edzés, ${sel.length} hónap`:'';
+ $('go').disabled=!rows.length||rows.length>MAX_ROWS||ath.length>MAX_ATH;
+ $('fileMsg').innerHTML=warn.map(w=>`<div class="msg warn">${esc(w)}</div>`).join('');
+ if(!last){$('pvTitle').textContent='Előnézet';$('preview').innerHTML='';return}
+ $('pvTitle').textContent=`Előnézet: ${monthLabel(last)} (ez lesz kiválasztva az Excel B2 cellájában)`;
+ const agg={}; rows.filter(r=>r.day.startsWith(last)).forEach(r=>{(agg[r.ath]=agg[r.ath]||[0,0,0,0,0])[categorize(r.type,r.title)]++});
+ $('preview').innerHTML=`<thead><tr><th>Versenyző</th>${CATS.map(c=>`<th class="n">${c}</th>`).join('')}<th class="n">Összesen</th></tr></thead><tbody>`+
+  ath.map(a=>{const v=agg[a]||[0,0,0,0,0];return`<tr><td>${esc(a)}</td>${v.map(x=>`<td class="n">${x}</td>`).join('')}<td class="n"><b>${v.reduce((s,x)=>s+x,0)}</b></td></tr>`}).join('')+'</tbody>';
+}
+
+async function addFiles(list){
+ const recs=await Promise.all([...list].filter(f=>/\.csv$/i.test(f.name)||f.type.includes('csv')).map(readFile));
+ files=files.concat(recs);
+ const am=allMonths(); const ks=[...am.keys()];
+ if(ks.length){ // alapból minden hónap, ha belefér; különben csak az utolsó
+  const total=[...am.values()].reduce((x,y)=>x+y,0);
+  months=new Set(total<=MAX_ROWS?ks:[ks[ks.length-1]]);
+ }
+ render();
+}
+
+/* ---------- Excel írása a sablonba ---------- */
+const parseXml=s=>new DOMParser().parseFromString(s,'application/xml');
+const ser=d=>{let s=new XMLSerializer().serializeToString(d);if(!s.startsWith('<?xml'))s='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+s;return s};
+const clean=s=>String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
+function setStr(doc,c,text){
+ while(c.firstChild)c.removeChild(c.firstChild);
+ c.setAttribute('t','inlineStr');
+ const is=doc.createElementNS(NS,'is'), t=doc.createElementNS(NS,'t'); t.textContent=clean(text);
+ if(/^\s|\s$/.test(t.textContent))t.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve');
+ is.appendChild(t); c.appendChild(is);
+}
+function setNum(doc,c,n){
+ while(c.firstChild)c.removeChild(c.firstChild);
+ c.setAttribute('t','n'); const v=doc.createElementNS(NS,'v'); v.textContent=String(n); c.appendChild(v);
+}
+const serial=day=>{const [y,m,d]=day.split('-').map(Number);return(Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/864e5};
+function cellsByRef(doc){const map=new Map();for(const c of doc.getElementsByTagNameNS(NS,'c'))map.set(c.getAttribute('r'),c);return map}
+
+async function buildWorkbook(buf,rows,names,b2Label){
+ const zip=await JSZip.loadAsync(buf);
+ const wb=parseXml(await zip.file('xl/workbook.xml').async('string'));
+ const rels=parseXml(await zip.file('xl/_rels/workbook.xml.rels').async('string'));
+ const relMap={};for(const r of rels.getElementsByTagName('Relationship'))relMap[r.getAttribute('Id')]=r.getAttribute('Target');
+ const path={};for(const s of wb.getElementsByTagNameNS(NS,'sheet')){
+  const rid=s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id');
+  let t=relMap[rid];t=t.startsWith('/')?t.slice(1):'xl/'+t;path[s.getAttribute('name')]=t}
+ for(const n of ['Adatok','Versenyzők','Havi összesítő'])if(!path[n])throw new Error(`A sablonban nincs „${n}” lap.`);
+
+ const ad=parseXml(await zip.file(path['Adatok']).async('string')); const ac=cellsByRef(ad);
+ if(!ac.get('A'+(rows.length+1))&&rows.length)throw new Error('A sablon Adatok lapja kevesebb sort tartalmaz, mint amennyi adat van.');
+ rows.forEach((r,i)=>{const n=i+2;
+  setStr(ad,ac.get('A'+n),r.ath); setNum(ad,ac.get('B'+n),serial(r.day)); setStr(ad,ac.get('C'+n),r.type);
+  setStr(ad,ac.get('D'+n),r.title); setNum(ad,ac.get('E'+n),r.h)});
+ zip.file(path['Adatok'],ser(ad));
+
+ const vd=parseXml(await zip.file(path['Versenyzők']).async('string')); const vc=cellsByRef(vd);
+ names.forEach((nm,i)=>{const c=vc.get('A'+(i+2));if(c)setStr(vd,c,nm)});
+ zip.file(path['Versenyzők'],ser(vd));
+
+ const hd=parseXml(await zip.file(path['Havi összesítő']).async('string')); const hc=cellsByRef(hd);
+ if(hc.get('B2'))setStr(hd,hc.get('B2'),b2Label);
+ zip.file(path['Havi összesítő'],ser(hd));
+
+ // régi, tárolt képleteredmények törlése: Excel megnyitáskor mindent újraszámol
+ for(const p of Object.values(path)){
+  const s=await zip.file(p).async('string');
+  zip.file(p,s.replace(/(<f>[^<]*<\/f>)<v>[^<]*<\/v>/g,'$1').replace(/(<f\/>)<v>[^<]*<\/v>/g,'$1'));
+ }
+ const wbs=await zip.file('xl/workbook.xml').async('string');
+ if(!/fullCalcOnLoad/.test(wbs))zip.file('xl/workbook.xml',wbs.replace(/<calcPr([^>]*)\/>/,'<calcPr$1 fullCalcOnLoad="1"/>'));
+ return zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+window.buildWorkbook=buildWorkbook;
+
+async function loadTemplate(){
+ try{const r=await fetch(TEMPLATE,{cache:'no-cache'});if(!r.ok)throw 0;tplBuf=await r.arrayBuffer();
+  $('tplBox').innerHTML='<p class="mut" style="margin-top:10px">Sablon: '+TEMPLATE+' betöltve.</p>'}
+ catch(_){$('tplBox').innerHTML=`<div class="msg warn">A sablon (${TEMPLATE}) nem tölthető be automatikusan (pl. ha az oldal nem GitHub Pages-ről fut). Válaszd ki kézzel: <label class="btn" style="display:inline-flex;align-items:center;margin-left:8px" for="tpl">Sablon kiválasztása</label><input type="file" id="tpl" accept=".xlsx"></div>`;
+  $('tpl').addEventListener('change',async e=>{const f=e.target.files[0];if(f){tplBuf=await f.arrayBuffer();$('tplBox').innerHTML=`<p class="mut" style="margin-top:10px">Sablon: ${esc(f.name)} betöltve.</p>`}})}
+}
+
+/* ---------- események ---------- */
+const drop=$('drop');
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>addFiles(e.dataTransfer.files));
+$('file').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
+$('files').addEventListener('input',e=>{const id=+e.target.dataset.id;if(!id)return;files.find(f=>f.id===id).name=e.target.value;renderPreview()});
+$('files').addEventListener('click',e=>{const id=+e.target.dataset.del;if(!id)return;files=files.filter(f=>f.id!==id);const am=allMonths();months=new Set([...months].filter(m=>am.has(m)));render()});
+$('months').addEventListener('change',e=>{const m=e.target.dataset.m;if(!m)return;e.target.checked?months.add(m):months.delete(m);renderPreview()});
+$('go').addEventListener('click',async()=>{
+ if(!tplBuf){$('outMsg').innerHTML='<div class="msg err">Előbb töltsd be a sablont.</div>';return}
+ const rows=selectedRows(); const names=[...new Set(rows.map(r=>r.ath))].sort((a,b)=>a.localeCompare(b,'hu'));
+ const sel=[...months].sort(); const last=sel[sel.length-1];
+ $('go').disabled=true; $('outMsg').innerHTML='<div class="msg">Excel készítése…</div>';
+ try{
+  const blob=await buildWorkbook(tplBuf,rows,names,monthLabel(last));
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`Edzesosszesito_${last}.xlsx`;
+  document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
+  $('outMsg').innerHTML=`<div class="msg ok">Kész: ${esc(a.download)} – ${names.length} versenyző, ${rows.length} edzés. Excelben megnyitva a Havi összesítő lapon a B2 cellában lehet hónapot váltani.</div>`;
+ }catch(e){$('outMsg').innerHTML=`<div class="msg err">Hiba: ${esc(e.message)}</div>`}
+ renderPreview();
+});
+
+loadTemplate(); render();
+}
+</script>
+</body>
+</html>
