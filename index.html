@@ -101,11 +101,13 @@ let tplBuf=null, nextId=1;
 function categorize(type,title){
  const t=(title||'').toLowerCase(), ty=(type||'').trim();
  if(t.includes('[erő]'))return 0; if(t.includes('[áll]'))return 1; if(t.includes('[gyt]'))return 2; if(t.includes('[víz]'))return 3;
- if(ty==='Strength')return 0; if(ty==='Swim')return 3;
- if(['Run','Bike','Mountain Bike','Rowing','XC-Ski','Walk','Brick','Crosstrain'].includes(ty))return 1;
- if(['gyógytorna','nyújt','mobilit','jóga','yoga','stretch','regener'].some(k=>t.includes(k)))return 2;
- if(['vitorl','vízi','sail','úszás','kajak'].some(k=>t.includes(k)))return 3;
- if(['erősít','kondi','súlyz'].some(k=>t.includes(k)))return 0;
+ const tl=ty.toLowerCase();
+ if(tl==='strength')return 0; if(tl==='swim')return 3;
+ if(['run','bike','mountain bike','rowing','xc-ski','walk','brick','crosstrain'].includes(tl))return 1;
+ if(['gyógytorna','nyújt','mobilit','jóga','yoga','stretch','regener','pilates','physio','rehab','foam'].some(k=>t.includes(k)))return 2;
+ if(['vitorl','vízi','sail','úszás','swim','kajak','paddl','windsurf','kite'].some(k=>t.includes(k)))return 3;
+ if(['erősít','kondi','súlyz','gym','strength','weight','crossfit','functional'].some(k=>t.includes(k)))return 0;
+ if(['cardio','treadmill','futás','kerékpár','cycling','spinning','elliptical','evez','rowing','hiking','túra'].some(k=>t.includes(k)))return 1;
  return 4;
 }
 
@@ -208,10 +210,17 @@ function setNum(doc,c,n){
  while(c.firstChild)c.removeChild(c.firstChild);
  c.setAttribute('t','n'); const v=doc.createElementNS(NS,'v'); v.textContent=String(n); c.appendChild(v);
 }
+function setCached(doc,c,val){
+ if(!c)return;
+ for(const v of [...c.getElementsByTagNameNS(NS,'v')])c.removeChild(v);
+ const v=doc.createElementNS(NS,'v');
+ if(typeof val==='string'){c.setAttribute('t','str');v.textContent=clean(val)}else{c.removeAttribute('t');v.textContent=String(Math.round(val*1e10)/1e10)}
+ c.appendChild(v);
+}
 const serial=day=>{const [y,m,d]=day.split('-').map(Number);return(Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/864e5};
 function cellsByRef(doc){const map=new Map();for(const c of doc.getElementsByTagNameNS(NS,'c'))map.set(c.getAttribute('r'),c);return map}
 
-async function buildWorkbook(buf,rows,names,b2Label){
+async function buildWorkbook(buf,rows,names,b2Label,b2Key){
  const zip=await JSZip.loadAsync(buf);
  const wb=parseXml(await zip.file('xl/workbook.xml').async('string'));
  const rels=parseXml(await zip.file('xl/_rels/workbook.xml.rels').async('string'));
@@ -225,7 +234,8 @@ async function buildWorkbook(buf,rows,names,b2Label){
  if(!ac.get('A'+(rows.length+1))&&rows.length)throw new Error('A sablon Adatok lapja kevesebb sort tartalmaz, mint amennyi adat van.');
  rows.forEach((r,i)=>{const n=i+2;
   setStr(ad,ac.get('A'+n),r.ath); setNum(ad,ac.get('B'+n),serial(r.day)); setStr(ad,ac.get('C'+n),r.type);
-  setStr(ad,ac.get('D'+n),r.title); setNum(ad,ac.get('E'+n),r.h)});
+  setStr(ad,ac.get('D'+n),r.title); setNum(ad,ac.get('E'+n),r.h);
+  setCached(ad,ac.get('F'+n),CATS[categorize(r.type,r.title)]); setCached(ad,ac.get('G'+n),+r.day.slice(0,4)*100+ +r.day.slice(5,7))});
  zip.file(path['Adatok'],ser(ad));
 
  const vd=parseXml(await zip.file(path['Versenyzők']).async('string')); const vc=cellsByRef(vd);
@@ -234,10 +244,25 @@ async function buildWorkbook(buf,rows,names,b2Label){
 
  const hd=parseXml(await zip.file(path['Havi összesítő']).async('string')); const hc=cellsByRef(hd);
  if(hc.get('B2'))setStr(hd,hc.get('B2'),b2Label);
+ // előre kiszámolt értékek, hogy a riport Védett nézetben (letöltött fájl) is látsszon
+ const mk=b2Key.replace('-',''); setCached(hd,hc.get('D2'),+mk);
+ const L='ABCDEFGH', FIRST=6, N=40, sums=[0,0,0,0,0,0,0], cnt=[0,0,0,0,0,0,0];
+ for(let i=0;i<N;i++){
+  const r=FIRST+i, nm=names[i]||'';
+  setCached(hd,hc.get('A'+r),nm);
+  if(!nm){for(let j=1;j<8;j++)setCached(hd,hc.get(L[j]+r),'');continue}
+  const v=[0,0,0,0,0]; let h=0;
+  rows.forEach(x=>{if(x.ath===nm&&x.day.slice(0,7)===b2Key){v[categorize(x.type,x.title)]++;h+=x.h}});
+  const vals=[...v,v.reduce((a,b)=>a+b,0),h];
+  vals.forEach((x,j)=>{setCached(hd,hc.get(L[j+1]+r),x);sums[j]+=x;cnt[j]++});
+ }
+ for(let j=0;j<7;j++)setCached(hd,hc.get(L[j+1]+(FIRST+N)),cnt[j]?sums[j]/cnt[j]:0);
  zip.file(path['Havi összesítő'],ser(hd));
 
  // régi, tárolt képleteredmények törlése: Excel megnyitáskor mindent újraszámol
+ const filled=new Set([path['Adatok'],path['Havi összesítő']]);
  for(const p of Object.values(path)){
+  if(filled.has(p))continue;
   const s=await zip.file(p).async('string');
   zip.file(p,s.replace(/(<f>[^<]*<\/f>)<v>[^<]*<\/v>/g,'$1').replace(/(<f\/>)<v>[^<]*<\/v>/g,'$1'));
  }
@@ -269,7 +294,7 @@ $('go').addEventListener('click',async()=>{
  const sel=[...months].sort(); const last=sel[sel.length-1];
  $('go').disabled=true; $('outMsg').innerHTML='<div class="msg">Excel készítése…</div>';
  try{
-  const blob=await buildWorkbook(tplBuf,rows,names,monthLabel(last));
+  const blob=await buildWorkbook(tplBuf,rows,names,monthLabel(last),last);
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`Edzesosszesito_${last}.xlsx`;
   document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
   $('outMsg').innerHTML=`<div class="msg ok">Kész: ${esc(a.download)} – ${names.length} versenyző, ${rows.length} edzés. Excelben megnyitva a Havi összesítő lapon a B2 cellában lehet hónapot váltani.</div>`;
